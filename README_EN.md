@@ -41,7 +41,7 @@ Then run `psm` to open the menu. On Alpine: `wget -qO- https://psm.jinqians.com 
 
 | | |
 | --- | --- |
-| 🛡️ **Censorship-resistant protocols** | VLESS REALITY / Vision / XHTTP, Hysteria2 with port hopping, TUIC v5, AnyTLS, Snell, Shadowsocks 2022, Trojan, VMess, WireGuard |
+| 🛡️ **Censorship-resistant protocols** | VLESS REALITY / Vision / XHTTP, Hysteria2 with port hopping, TUIC v5, AnyTLS, Snell, Shadowsocks 2022, Trojan, VMess, WireGuard, Mieru (mihomo) |
 | 🧩 **Three cores** | Xray, sing-box and mihomo, side by side if you like; [which to pick](https://psm-docs.pages.dev/en/guide/cores) |
 | 🔒 **Share port 443** | many nodes on one port 443, unknown names dropped; [how](https://psm-docs.pages.dev/en/features/port-443) |
 | 📱 **Links, QR codes, subscriptions** | for v2rayN, Clash Verge Rev, Shadowrocket, sing-box and other clients |

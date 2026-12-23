@@ -1,0 +1,10 @@
+{
+  "listen": "::",
+  "name": "mh-mieru-t1",
+  "port": 2999,
+  "transport": "TCP",
+  "type": "mieru",
+  "users": {
+    "psmtest01": "mieru-test-pass"
+  }
+}

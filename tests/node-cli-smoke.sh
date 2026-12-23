@@ -126,6 +126,30 @@ uri="$(psm_node_cli node export xray ss2022 ci-b --server 203.0.113.10)"
 psm_node_cli node delete xray ss2022 ci-a --yes --store-only --json >/dev/null
 psm_node_cli node delete xray ss2022 ci-b --yes --store-only --json >/dev/null
 
+# Mieru (#15): one transport per node, as its node says. A UDP and a TCP node
+# can share a port; two TCP nodes cannot. No share URI: the export is a Clash proxy.
+psm_node_cli node add mihomo mieru --tag ci-mu --port 31092 --transport UDP \
+    --store-only --json | jq -e '.item.node.transport == "udp" and .item.node.listen == "::"
+        and (.item.node.username | test("^psm[a-z0-9]{6}$")) and .item.node.password == "***"' >/dev/null \
+    || fail "mieru defaults"
+psm_node_cli node add mihomo mieru --tag ci-mt --port 31092 --username ci-user --password ci-pass \
+    --store-only --json | jq -e '.item.node.transport == "tcp"' >/dev/null || fail "mieru TCP beside UDP on one port"
+if psm_node_cli node add mihomo mieru --tag ci-mt2 --port 31092 --store-only --json >/dev/null 2>&1; then
+    fail "two mieru TCP nodes on one port"
+fi
+if psm_node_cli node add mihomo mieru --tag ci-mx --port 31093 --transport quic --store-only --json >/dev/null 2>&1; then
+    fail "mieru --transport quic was taken"
+fi
+px="$(psm_node_cli node export mihomo mieru ci-mt --server 203.0.113.10)"
+jq -e '.type == "mieru" and .transport == "TCP" and .username == "ci-user" and .password == "ci-pass"
+       and .server == "203.0.113.10" and .port == 31092 and .udp == true and (has("sni") | not)' <<<"$px" >/dev/null \
+    || fail "mieru Clash export: $px"
+if psm_node_cli node export mihomo mieru ci-mt --format uri --server 203.0.113.10 >/dev/null 2>&1; then
+    fail "mieru exported a URI"
+fi
+psm_node_cli node delete mihomo mieru ci-mu --yes --store-only --json >/dev/null
+psm_node_cli node delete mihomo mieru ci-mt --yes --store-only --json >/dev/null
+
 set +e
 bash "$PSM_ROOT/manager.sh" node list --core not-a-core --json >/dev/null 2>&1
 rc=$?

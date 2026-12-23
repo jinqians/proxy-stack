@@ -87,4 +87,12 @@ ob=$(_sub_sb_outbound_plain xray vmess "$vmess" 203.0.113.5 m1)
 jq -e '.type == "vmess" and .security == "chacha20-poly1305" and .transport == {"type": "ws", "path": "/w"}' <<<"$ob" >/dev/null \
     || fail "VMess for sing-box: $ob"
 
+# Mieru (#15): no TLS fields, the transport in capitals, one login
+mieru='{"tag":"mu1","port":31012,"transport":"udp","username":"psmabc123","password":"pw","listen":"::"}'
+px=$(_sub_mh_proxy mihomo mieru "$mieru" 203.0.113.5 mu1)
+jq -e --arg n "$hk mu1" '. == {name: $n, server: "203.0.113.5", port: 31012, type: "mieru", transport: "UDP",
+                               username: "psmabc123", password: "pw", udp: true}' <<<"$px" >/dev/null \
+    || fail "Mieru for mihomo: $px"
+[[ -z "$(_sub_sb_outbound mihomo mieru "$mieru" 203.0.113.5 mu1)" ]] || fail "sing-box got a Mieru node"
+
 echo "ok: client exports"

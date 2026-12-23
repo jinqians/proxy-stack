@@ -1,0 +1,10 @@
+{
+  "listen": "::",
+  "name": "mh-mieru-t2",
+  "port": 2998,
+  "transport": "UDP",
+  "type": "mieru",
+  "users": {
+    "psmtest02": "mieru-test-pass"
+  }
+}

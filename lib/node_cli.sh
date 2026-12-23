@@ -37,7 +37,7 @@ Cores: xray, sing-box (alias: singbox), mihomo
 Protocols:
   xray:     reality, vision, xhttp, ss2022, trojan, vmess, socks, hysteria2 (Xray v26.3.27+)
   sing-box: reality, ss2022, hysteria2, anytls, snell, trojan, vmess, socks, vless, tuic, wireguard
-  mihomo:   reality, ss2022, hysteria2, anytls, snell, trojan, vmess, socks, vless, tuic
+  mihomo:   reality, ss2022, hysteria2, anytls, snell, trojan, vmess, socks, vless, tuic, mieru
 
 Protocol inputs:
   reality:   --port; UUID/keys/short ID/SNI/dest receive safe defaults
@@ -75,6 +75,9 @@ Protocol inputs:
              [--congestion-control bbr|cubic|new_reno]   (TUIC v5, UDP)
   wireguard: --port [--peer-count N]   (sing-box; export prints a wg-quick file per client)
   snell:     --port [--version 5|6 for sing-box; 4|5 for mihomo] [--psk ...]
+  mieru:     --port [--transport tcp|udp] [--username ...] [--password ...]
+             (mihomo 1.19.17+; no TLS, no domain; client and server clocks
+             within 4 minutes; no share URI, export prints a Clash proxy)
 
 TLS without --cert-path/--key-path (sing-box/mihomo, and Xray's Hysteria2): the
 SNI's certificate from /etc/nginx/ssl/<sni>/ when PSM has one, else a
@@ -127,7 +130,7 @@ _node_cli_pairs() {
         $'sing-box\tsocks' $'sing-box\tvless' $'sing-box\ttuic' $'sing-box\twireguard' \
         $'mihomo\treality' $'mihomo\tss2022' $'mihomo\thysteria2' \
         $'mihomo\tanytls' $'mihomo\tsnell' $'mihomo\ttrojan' $'mihomo\tvmess' \
-        $'mihomo\tsocks' $'mihomo\tvless' $'mihomo\ttuic'
+        $'mihomo\tsocks' $'mihomo\tvless' $'mihomo\ttuic' $'mihomo\tmieru'
 }
 
 _node_cli_norm_core() {
@@ -141,7 +144,7 @@ _node_cli_norm_core() {
 
 _node_cli_norm_protocol() {
     case "${1:-}" in
-        reality|vision|xhttp|anytls|snell|trojan|vmess|socks|vless|tuic|wireguard) printf '%s' "$1" ;;
+        reality|vision|xhttp|anytls|snell|trojan|vmess|socks|vless|tuic|wireguard|mieru) printf '%s' "$1" ;;
         wg) printf 'wireguard' ;;
         socks5) printf 'socks' ;;
         ss|ss2022|shadowsocks|shadowsocks2022) printf 'ss2022' ;;
@@ -208,6 +211,7 @@ _node_cli_apply_fn() {
         mihomo/socks) printf '_mh_socks_apply' ;;
         mihomo/vless) printf '_mh_vless_apply' ;;
         mihomo/tuic) printf '_mh_tuic_apply' ;;
+        mihomo/mieru) printf '_mh_mieru_apply' ;;
         *) return 1 ;;
     esac
 }
@@ -647,6 +651,12 @@ _node_cli_defaults() {
               .version //= $version | .psk //= $psk | .listen //= "::" |
               .obfs_mode //= "" | .obfs_host //= ""') || return 1
             ;;
+        mieru)
+            # transport 存小写（tcp|udp），生成 listener 时再转大写
+            json=$(printf '%s' "$json" | jq -c --arg user "psm$(rand_str 6 | tr 'A-Z' 'a-z')" --arg password "$(rand_str 24)" '
+              .username //= $user | .password //= $password | .listen //= "::" |
+              .transport = ((.transport // "tcp") | ascii_downcase)') || return 1
+            ;;
     esac
 
     json=$(_node_cli_vless_enc "$core" "$proto" "$json") || return 1
@@ -791,6 +801,9 @@ _node_cli_validate() {
       elif $proto == "snell" then
         ([.psk,.listen] | all(type == "string" and length > 0)) and
         (.version | type == "number")
+      elif $proto == "mieru" then
+        ([.username,.password,.listen] | all(type == "string" and length > 0)) and
+        ((.transport // "tcp") as $t | ["tcp","udp"] | index($t)) != null
       else false end' >/dev/null; then
         _node_cli_err "node does not satisfy the $core/$proto schema; use --help for input options"
         return 1
@@ -858,14 +871,15 @@ _node_cli_validate_update_side_effects() {
 
 _node_cli_check_port_conflict() {
     local core="$1" proto="$2" tag="$3" port="$4" all conflict transport
-    transport=$(_node_cli_transport "$proto")
+    transport=$(_node_cli_transport "$proto" "${5:-}")
     # Listener ports are machine-wide, not core-local. TCP and UDP namespaces
     # are independent, however, so Reality:443/tcp may coexist with HY2:443/udp.
     all=$(_node_cli_collect "" "") || return 1
     conflict=$(printf '%s' "$all" | jq -r \
       --arg core "$core" --arg proto "$proto" --arg tag "$tag" \
       --arg transport "$transport" --argjson port "$port" '
-      def transport: if (.protocol == "hysteria2" or .protocol == "tuic" or .protocol == "wireguard") then "udp" else "tcp" end;
+      def transport: if (.protocol == "hysteria2" or .protocol == "tuic" or .protocol == "wireguard") then "udp"
+        elif .protocol == "mieru" then (.node.transport // "tcp") else "tcp" end;
       first(.[] | select(
         .port == $port and transport == $transport and
         ((.core != $core) or (.protocol != $proto) or (.tag != $tag))
@@ -894,8 +908,13 @@ _node_cli_check_name_conflict() {
     fi
 }
 
-_node_cli_transport() {
-    case "$1" in hysteria2|tuic|wireguard) printf udp ;; *) printf tcp ;; esac
+_node_cli_transport() {   # <proto> [node json]
+    case "$1" in
+        hysteria2|tuic|wireguard) printf udp ;;
+        # a Mieru node takes one transport, as its node says
+        mieru) [[ "$(printf '%s' "${2:-}" | jq -r '.transport // "tcp"' 2>/dev/null)" == udp ]] && printf udp || printf tcp ;;
+        *) printf tcp ;;
+    esac
 }
 
 # The L4 a node takes clients on, as the firewall sees it: tcp, udp or both.
@@ -907,6 +926,7 @@ _node_cli_fw_l4() {   # <proto> <node json>
         socks) [[ "$(printf '%s' "$n" | jq -r '.udp // true')" == true ]] && printf both || printf tcp ;;
         xhttp) [[ "$(printf '%s' "$n" | jq -r '.mode // ""')" == mkcp ]] && printf udp || printf tcp ;;
         vless) [[ "$(printf '%s' "$n" | jq -r '.transport // "tcp"')" == quic ]] && printf udp || printf tcp ;;
+        mieru) [[ "$(printf '%s' "$n" | jq -r '.transport // "tcp"')" == udp ]] && printf udp || printf tcp ;;
         *) printf tcp ;;
     esac
 }
@@ -1071,6 +1091,20 @@ _node_cli_pmtud_check() {   # <core> <proto> <node json>
             return 1 ;;
     esac
     return 0
+}
+
+# Mieru (#15): mihomo has its mieru listener from v1.19.16 and the UDP
+# transport whole from v1.19.17 (v1.19.16's client takes TCP only); an older
+# one refuses the whole config, and every node on it would go down.
+_node_cli_mieru_check() {   # <core> <proto>
+    local cur=""
+    [[ "$1/$2" == mihomo/mieru ]] || return 0
+    [[ -x "$MIHOMO_BIN" ]] && cur=$("$MIHOMO_BIN" -v 2>/dev/null | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+    cur=${cur#v}
+    [[ "$cur" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 0   # no core yet, or an alpha build: newest anyway
+    [[ "$(printf '%s\n%s\n' 1.19.17 "$cur" | sort -V | head -1)" == 1.19.17 ]] && return 0
+    _node_cli_err "mieru needs mihomo 1.19.17 or newer (installed: $cur); upgrade the core first"
+    return 1
 }
 
 # Xray's TLS protocols with a domain (Vision, XHTTP over TLS, Trojan, VMess)
@@ -1494,6 +1528,7 @@ _node_cli_cmd_add() {
         _node_cli_xray_cert_check "$core" "$proto" "$node" || { _node_cli_lock_release; return 2; }
         _node_cli_bbr_check "$core" "$proto" "$node" || { _node_cli_lock_release; return 2; }
         _node_cli_pmtud_check "$core" "$proto" "$node" || { _node_cli_lock_release; return 2; }
+        _node_cli_mieru_check "$core" "$proto" || { _node_cli_lock_release; return 2; }
     fi
     tag=$(printf '%s' "$node" | jq -r '.tag'); port=$(printf '%s' "$node" | jq -r '.port')
     if [[ "$store_only" != "true" ]]; then
@@ -1510,12 +1545,12 @@ _node_cli_cmd_add() {
             _node_cli_lock_release; _node_cli_err "node already exists with different data: $core/$proto/$tag (use --replace)"; return 1
         fi
     fi
-    _node_cli_check_port_conflict "$core" "$proto" "$tag" "$port" || { _node_cli_lock_release; return 1; }
+    _node_cli_check_port_conflict "$core" "$proto" "$tag" "$port" "$node" || { _node_cli_lock_release; return 1; }
     _node_cli_check_name_conflict "$core" "$proto" "$tag" "$node" || { _node_cli_lock_release; return 1; }
     if [[ -z "$existing" && "$(printf '%s' "$state" | jq -r '.store_only')" != "true" ]] \
-        && _node_cli_port_is_listening "$port" "$(_node_cli_transport "$proto")"; then
+        && _node_cli_port_is_listening "$port" "$(_node_cli_transport "$proto" "$node")"; then
         _node_cli_lock_release
-        _node_cli_err "$(_node_cli_transport "$proto") port $port is already held by a running process"
+        _node_cli_err "$(_node_cli_transport "$proto" "$node") port $port is already held by a running process"
         return 1
     fi
     if [[ "$store_only" != "true" ]] && _node_cli_is_mounted "$core" "$proto" "$node"; then
@@ -1630,7 +1665,7 @@ _node_cli_cmd_update() {
         return 0
     fi
     _node_cli_lock_acquire || return 1
-    _node_cli_check_port_conflict "$core" "$proto" "$tag" "$port" || { _node_cli_lock_release; return 1; }
+    _node_cli_check_port_conflict "$core" "$proto" "$tag" "$port" "$node" || { _node_cli_lock_release; return 1; }
     _node_cli_check_name_conflict "$core" "$proto" "$tag" "$node" || { _node_cli_lock_release; return 1; }
     path=$(_node_cli_store_path "$core" "$proto"); store=$(_node_cli_read_store "$path") || { _node_cli_lock_release; return 1; }
     # Re-check under lock to avoid overwriting a concurrent change.
@@ -1892,6 +1927,10 @@ _node_cli_export_uri() {
             _node_cli_err 'Snell has no standard URI; use --format surge'
             return 2
             ;;
+        mieru)
+            _node_cli_err 'Mieru has no standard URI; use --format clash'
+            return 2
+            ;;
     esac
 }
 
@@ -1933,7 +1972,7 @@ _node_cli_cmd_export() {
     done
     item=$(_node_cli_find "$tag" "$core" "$proto") || return 1
     core=$(printf '%s' "$item" | jq -r '.core'); proto=$(printf '%s' "$item" | jq -r '.protocol'); n=$(printf '%s' "$item" | jq -c '.node')
-    [[ -n "$format" ]] || { [[ "$proto" == "snell" ]] && format=surge || format=uri; }
+    [[ -n "$format" ]] || case "$proto" in snell) format=surge ;; mieru) format=clash ;; *) format=uri ;; esac
     if [[ "$format" == "json" ]]; then printf '%s\n' "$item" | jq -c '.'; return; fi
     [[ -n "$server" ]] || server=$(get_ipv4 2>/dev/null || true)
     [[ -n "$server" ]] || { _node_cli_err 'could not determine public server address; pass --server'; return 1; }
