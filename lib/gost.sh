@@ -23,7 +23,7 @@ GOST_CFG="$GOST_DIR/config.json"
 GOST_SVC="psm-gost"
 GOST_SERVICE="/etc/systemd/system/psm-gost.service"
 GOST_RELEASES="https://github.com/go-gost/gost/releases"
-GOST_FALLBACK_TAG="v3.3.0"
+GOST_FALLBACK_TAG="v3.3.3"
 # 3.3.0 brought active probes on a forwarder's targets, which failover needs
 GOST_MIN_VERSION="3.3.0"
 
