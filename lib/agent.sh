@@ -15,7 +15,7 @@
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
-PSM_AGENT_VERSION="0.12.0"
+PSM_AGENT_VERSION="0.13.0"
 PSM_AGENT_BIN="/usr/local/bin/psm-agent"
 PSM_AGENT_CFG="/etc/psm/agent.json"
 PSM_AGENT_SERVICE="psm-agent"
