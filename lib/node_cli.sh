@@ -74,7 +74,8 @@ Protocol inputs:
   tuic:      --port [--sni ...] [--cert-path ... --key-path ...] [--uuid ...] [--password ...]
              [--congestion-control bbr|cubic|new_reno]   (TUIC v5, UDP)
   wireguard: --port [--peer-count N]   (sing-box; export prints a wg-quick file per client)
-  snell:     --port [--version 5|6 for sing-box; 4|5 for mihomo] [--psk ...]
+  snell:     --port [--version 5|6 for sing-box; 4|5|6 for mihomo (6: mihomo 1.19.34+)] [--psk ...]
+             (v6: no --obfs-mode; a PSK of 12 to 255 bytes)
   mieru:     --port [--transport tcp|udp] [--username ...] [--password ...]
              (mihomo 1.19.17+; no TLS, no domain; client and server clocks
              within 4 minutes; no share URI, export prints a Clash proxy)
@@ -834,9 +835,19 @@ _node_cli_validate() {
         snell)
             if ! printf '%s' "$json" | jq -e --arg core "$core" '
               if $core == "sing-box" then (.version == 5 or .version == 6)
-              else (.version == 4 or .version == 5) end' >/dev/null; then
+              else (.version == 4 or .version == 5 or .version == 6) end' >/dev/null; then
                 _node_cli_err "unsupported Snell version for $core"
                 return 1
+            fi
+            # Snell v6 has no obfs (its own shaping replaces it) and wants a PSK of
+            # 12 to 255 bytes; mihomo takes such a listener and fails at run time
+            if printf '%s' "$json" | jq -e '.version == 6' >/dev/null; then
+                if [[ -n "$(printf '%s' "$json" | jq -r '.obfs_mode // ""')" ]]; then
+                    _node_cli_err "Snell v6 has no obfs; leave out --obfs-mode"; return 1
+                fi
+                if ! printf '%s' "$json" | jq -e '(.psk | utf8bytelength) >= 12 and (.psk | utf8bytelength) <= 255' >/dev/null; then
+                    _node_cli_err "a Snell v6 PSK has 12 to 255 bytes"; return 1
+                fi
             fi
             ;;
         xhttp)
@@ -1104,6 +1115,20 @@ _node_cli_mieru_check() {   # <core> <proto>
     [[ "$cur" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 0   # no core yet, or an alpha build: newest anyway
     [[ "$(printf '%s\n%s\n' 1.19.17 "$cur" | sort -V | head -1)" == 1.19.17 ]] && return 0
     _node_cli_err "mieru needs mihomo 1.19.17 or newer (installed: $cur); upgrade the core first"
+    return 1
+}
+
+# Snell v6 on mihomo: the listener is there from v1.19.34; an older mihomo
+# refuses the whole config, and every node on it would go down.
+_node_cli_mh_snell6_check() {   # <core> <proto> <node json>
+    local cur=""
+    [[ "$1/$2" == mihomo/snell ]] || return 0
+    printf '%s' "$3" | jq -e '.version == 6' >/dev/null || return 0
+    [[ -x "$MIHOMO_BIN" ]] && cur=$("$MIHOMO_BIN" -v 2>/dev/null | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+    cur=${cur#v}
+    [[ "$cur" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 0   # no core yet, or an alpha build: newest anyway
+    [[ "$(printf '%s\n%s\n' 1.19.34 "$cur" | sort -V | head -1)" == 1.19.34 ]] && return 0
+    _node_cli_err "Snell v6 needs mihomo 1.19.34 or newer (installed: $cur); upgrade the core first"
     return 1
 }
 
@@ -1529,6 +1554,7 @@ _node_cli_cmd_add() {
         _node_cli_bbr_check "$core" "$proto" "$node" || { _node_cli_lock_release; return 2; }
         _node_cli_pmtud_check "$core" "$proto" "$node" || { _node_cli_lock_release; return 2; }
         _node_cli_mieru_check "$core" "$proto" || { _node_cli_lock_release; return 2; }
+        _node_cli_mh_snell6_check "$core" "$proto" "$node" || { _node_cli_lock_release; return 2; }
     fi
     tag=$(printf '%s' "$node" | jq -r '.tag'); port=$(printf '%s' "$node" | jq -r '.port')
     if [[ "$store_only" != "true" ]]; then
@@ -1652,6 +1678,7 @@ _node_cli_cmd_update() {
         _node_cli_xray_cert_check "$core" "$proto" "$node" || return 2
         _node_cli_bbr_check "$core" "$proto" "$node" || return 2
         _node_cli_pmtud_check "$core" "$proto" "$node" || return 2
+        _node_cli_mh_snell6_check "$core" "$proto" "$node" || return 2
     fi
     port=$(printf '%s' "$node" | jq -r '.port')
     local upd_store_only mount_key="" old_mount_key="" old_port

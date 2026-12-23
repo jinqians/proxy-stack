@@ -1,0 +1,10 @@
+{
+  "listen": "::",
+  "mode": "default",
+  "name": "mh-snell-v6",
+  "port": 8445,
+  "psk": "snell-v6-test-psk",
+  "type": "snell",
+  "udp": true,
+  "version": 6
+}
