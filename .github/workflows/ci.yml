@@ -62,7 +62,7 @@ jobs:
       - name: tests/core-validate.sh with pinned cores (Debian 13 container)
         run: |
           docker run --rm -v "$PWD:/src:ro" \
-            -e XRAY_STABLE=v26.3.27 -e XRAY_PREVIEW=v26.9.9 -e SINGBOX=1.14.2 -e SINGBOX_PREVIEW=1.15.0-alpha.8 -e MIHOMO=v1.19.35 \
+            -e XRAY_STABLE=v26.12.22 -e XRAY_PREVIEW=v26.9.9 -e SINGBOX=1.14.2 -e SINGBOX_PREVIEW=1.15.0-alpha.8 -e MIHOMO=v1.19.35 \
             debian:13 bash -c '
             set -euo pipefail
             apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl jq unzip openssl ca-certificates >/dev/null

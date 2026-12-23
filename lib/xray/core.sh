@@ -44,14 +44,15 @@ _tz_set_wizard() {
 }
 
 # ── Release channel ───────────────────────────────────────────────────────────
-# XTLS 把 v26.3.27 之后的每个发布都标成了 prerelease，所以 /releases/latest 返回的
-# 稳定版可能落后好几个月。稳定版仍是默认，但额外给一个预览通道，让想要新功能的人
-# 能拿到最新构建。
+# XTLS 曾把 v26.3.27 之后的发布都标成 prerelease（直到 v26.10.21），那段时间
+# /releases/latest 落后好几个月，所以有了预览通道。之后 XTLS 又按正常节奏发稳定版
+# （v26.10.21、v26.10.31、v26.11.9、v26.12.22），稳定版仍是默认，预览通道保留给
+# 想要最新构建的人。
 #
-# 预览通道有个必须先讲清楚的代价：v26.4.13 起 REALITY 的 minClientVer 有了默认值
+# 两个通道都有个必须先讲清楚的代价：v26.4.13 起 REALITY 的 minClientVer 有了默认值
 # 26.3.27，服务端会拒绝内核更老的客户端——大量手机 App 内置的核心都比这个老。
 # 详见 _xray_reality_min_client_ver_menu，那里允许按节点显式放宽。
-XRAY_STABLE_FALLBACK="v26.3.27"   # API 不可达时的兜底，必须是真实存在的稳定 tag
+XRAY_STABLE_FALLBACK="v26.12.22"  # API 不可达时的兜底，必须是真实存在的稳定 tag
 XRAY_MIN_CLIENT_VER_DEFAULT="26.3.27"  # 上游 v26.4.13+ 的 minClientVer 内置默认值
 
 _xray_choose_channel() {
