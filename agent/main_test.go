@@ -680,3 +680,43 @@ func TestWrongTokenIsAnHTTPError(t *testing.T) {
 		t.Fatalf("err=%v, want a 401 httpError", err)
 	}
 }
+
+// Mieru has no share link: the panel asks for its mihomo proxy alone (#15).
+func TestMieruIsExportedAsAClashProxy(t *testing.T) {
+	p := &fakePanel{tasks: []task{
+		{ID: 1, Kind: "node.add", Core: "mihomo", Protocol: "mieru", Data: json.RawMessage(`{"tag":"mu","port":2999,"transport":"udp"}`), Server: "203.0.113.10", Format: "clash"},
+		{ID: 2, Kind: "node.export", Core: "mihomo", Protocol: "mieru", Tag: "mu", Server: "203.0.113.10", Format: "clash"},
+		{ID: 3, Kind: "node.export", Core: "mihomo", Protocol: "mieru", Tag: "mu", Server: "203.0.113.10", Format: "singbox"},
+	}}
+	f := &fakeRunner{stdout: map[string]string{"install": `{"installed":true}`, "add": `{"status":"created"}`,
+		"export": `{"name":"mu","type":"mieru","server":"203.0.113.10","port":2999,"transport":"UDP"}`}}
+	a, done := newTestAgent(t, p, f)
+	defer done()
+	if _, err := a.step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	want := []call{
+		{[]string{"core", "install", "mihomo", "--if-missing", "--json"}, ""},
+		{[]string{"node", "add", "mihomo", "mieru", "--input", "-", "--json"}, `{"tag":"mu","port":2999,"transport":"udp"}`},
+		{[]string{"node", "export", "mihomo", "mieru", "mu", "--format", "clash", "--server", "203.0.113.10"}, ""},
+		{[]string{"node", "export", "mihomo", "mieru", "mu", "--format", "clash", "--server", "203.0.113.10"}, ""},
+	}
+	if !reflect.DeepEqual(f.calls, want) {
+		t.Fatalf("psm calls\n got %q\nwant %q", f.calls, want)
+	}
+	if _, err := a.step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	rs := results(t, p.requests[1]["results"])
+	if len(rs) != 3 {
+		t.Fatalf("results: %+v", rs)
+	}
+	for _, r := range rs[:2] {
+		if !r.OK || r.Link != "" || r.Outbound != nil || !strings.Contains(string(r.Clash), `"type":"mieru"`) {
+			t.Fatalf("a Mieru result: %+v", r)
+		}
+	}
+	if rs[2].OK || !strings.Contains(rs[2].Error, "bad export format singbox") {
+		t.Fatalf("export as singbox: %+v", rs[2])
+	}
+}

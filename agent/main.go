@@ -45,7 +45,7 @@ import (
 	"time"
 )
 
-const agentVersion = "0.12.0"
+const agentVersion = "0.13.0"
 
 const (
 	commandTimeout  = 120 * time.Second // one psm command
@@ -69,7 +69,7 @@ var cores = map[string]bool{"xray": true, "sing-box": true, "mihomo": true}
 var protocols = map[string]bool{
 	"reality": true, "vision": true, "xhttp": true, "ss2022": true, "trojan": true,
 	"vmess": true, "socks": true, "hysteria2": true, "anytls": true, "snell": true,
-	"vless": true, "tuic": true, "wireguard": true,
+	"vless": true, "tuic": true, "wireguard": true, "mieru": true,
 }
 
 // the standalone servers (`psm standalone`)
@@ -609,7 +609,7 @@ func (a *agent) jsonPart(ctx context.Context, args ...string) json.RawMessage {
 type exported struct {
 	link     string
 	outbound json.RawMessage // a sing-box client outbound, when sing-box has one for it
-	clash    json.RawMessage // a mihomo proxy, for the TLS protocols (see psm node export --format clash)
+	clash    json.RawMessage // a mihomo proxy, for the TLS protocols and Mieru (see psm node export --format clash)
 }
 
 // jsonOf is psm's output when it is one JSON value, else nil.
@@ -628,7 +628,8 @@ func (a *agent) export(ctx context.Context, t task, standalone bool) (exported, 
 	if format == "" {
 		format = "uri"
 	}
-	if format != "uri" && format != "surge" {
+	// clash: a node with no share link (Mieru) is its mihomo proxy alone
+	if format != "uri" && format != "surge" && (format != "clash" || standalone) {
 		return exported{}, errors.New("rejected by psm-agent: bad export format " + format)
 	}
 	if t.Server == "" || len(t.Server) > 253 || !hostRe.MatchString(t.Server) {
@@ -644,6 +645,13 @@ func (a *agent) export(ctx context.Context, t task, standalone bool) (exported, 
 	out, err := a.psm(ctx, nil, with(format)...)
 	if err != nil {
 		return exported{}, err
+	}
+	if format == "clash" {
+		e := exported{clash: jsonOf(out, nil)}
+		if e.clash == nil {
+			return exported{}, errors.New("psm node export --format clash gave no mihomo proxy")
+		}
+		return e, nil
 	}
 	e := exported{link: strings.TrimSpace(string(out))}
 	e.outbound = jsonOf(a.psm(ctx, nil, with("singbox")...))
