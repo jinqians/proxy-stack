@@ -41,7 +41,7 @@ bash <(curl -fsSL https://psm.jinqians.com)
 
 | | |
 | --- | --- |
-| 🛡️ **主流抗封锁协议** | VLESS REALITY / Vision / XHTTP、Hysteria2（端口跳跃）、TUIC v5、AnyTLS、Snell、Shadowsocks 2022、Trojan、VMess、WireGuard |
+| 🛡️ **主流抗封锁协议** | VLESS REALITY / Vision / XHTTP、Hysteria2（端口跳跃）、TUIC v5、AnyTLS、Snell、Shadowsocks 2022、Trojan、VMess、WireGuard、Mieru（mihomo）|
 | 🧩 **三个内核随意选** | Xray、sing-box、mihomo 可同时运行，[怎么选](https://psm-docs.pages.dev/guide/cores) |
 | 🔒 **443 端口复用** | 多个节点共用一个 443，未知域名直接断开，[了解更多](https://psm-docs.pages.dev/features/port-443) |
 | 📱 **链接、二维码、订阅** | v2rayN、Clash Verge Rev、Shadowrocket、sing-box、Surge 等客户端直接导入 |

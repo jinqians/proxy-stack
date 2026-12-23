@@ -431,6 +431,7 @@ _view_all_nodes() {
     source "$LIB_DIR/mihomo/tuic.sh"      2>/dev/null; _mh_tuic_show_node_list    2>/dev/null || true
     source "$LIB_DIR/mihomo/anytls.sh"    2>/dev/null; _mh_anytls_show_node_list  2>/dev/null || true
     source "$LIB_DIR/mihomo/snell.sh"     2>/dev/null; _mh_snell_show_node_list   2>/dev/null || true
+    source "$LIB_DIR/mihomo/mieru.sh"     2>/dev/null; _mh_mieru_show_node_list   2>/dev/null || true
     source "$LIB_DIR/mihomo/trojan.sh"    2>/dev/null; _mh_trojan_show_node_list  2>/dev/null || true
     source "$LIB_DIR/mihomo/vmess.sh"        2>/dev/null; _mh_vmess_show_node_list  2>/dev/null || true
     source "$LIB_DIR/mihomo/socks.sh"        2>/dev/null; _mh_socks_show_node_list  2>/dev/null || true

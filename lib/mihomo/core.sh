@@ -249,7 +249,7 @@ mh_uninstall() {
         done < <(jq -r '.[]?.tag' "$MH_STORE_DIR/reality.json" 2>/dev/null)
     fi
     local _store
-    for _store in ss2022 hysteria2 anytls snell; do
+    for _store in ss2022 hysteria2 anytls snell mieru; do
         [[ -f "$MH_STORE_DIR/$_store.json" ]] || continue
         while IFS=$'\t' read -r _tag _rest; do
             _trf_cleanup_node "$_tag" 2>/dev/null || true
@@ -498,6 +498,7 @@ _mh_view_all_nodes() {
     source "$(dirname "${BASH_SOURCE[0]}")/vmess.sh"
     source "$(dirname "${BASH_SOURCE[0]}")/socks.sh"
     source "$(dirname "${BASH_SOURCE[0]}")/vless.sh"
+    source "$(dirname "${BASH_SOURCE[0]}")/mieru.sh"
 
     _mh_reality_sync_from_live || true
     _mh_ss_sync_from_live      || true
@@ -561,6 +562,12 @@ _mh_view_all_nodes() {
                "$i" "$tr" "$tag" "$port" "$sni"
     done < <(_mh_vless_list 2>/dev/null)
 
+    while IFS=$'\t' read -r tag port tr _; do
+        i=$((i+1)); _protos+=("mieru"); _tags+=("$tag")
+        printf "  ${CYAN}%2d.${NC} ${GREEN}[Mieru]${NC}    %-18s  port=%-6s  %s\n" \
+               "$i" "$tag" "$port" "${tr^^}"
+    done < <(_mh_mieru_list 2>/dev/null)
+
     if (( i == 0 )); then
         log_warn "$(t mh.no_nodes)"
         return
@@ -587,6 +594,7 @@ _mh_view_all_nodes() {
         socks)     _mh_socks_uri       "$tag" ;;
         vless)     _mh_vless_uri       "$tag" ;;
         snell)     _mh_snell_share     "$tag" ;;
+        mieru)     _mh_mieru_share     "$tag" ;;
     esac
 }
 
@@ -603,7 +611,8 @@ _mh_protocol_menu() {
             "$(t mh.protocol_menu.vmess)" \
             "$(t mh.protocol_menu.socks)" \
             "$(t mh.protocol_menu.vless)" \
-            "$(t mh.protocol_menu.tuic)"
+            "$(t mh.protocol_menu.tuic)" \
+            "$(t mh.protocol_menu.mieru)"
 
         case "$MENU_CHOICE" in
             1) source "$(dirname "${BASH_SOURCE[0]}")/reality.sh";   mh_reality_menu ;;
@@ -616,6 +625,7 @@ _mh_protocol_menu() {
             8) source "$(dirname "${BASH_SOURCE[0]}")/socks.sh"; mh_socks_menu ;;
             9) source "$LIB_DIR/nginx.sh"; source "$(dirname "${BASH_SOURCE[0]}")/vless.sh"; mh_vless_menu ;;
             10) source "$(dirname "${BASH_SOURCE[0]}")/tuic.sh"; mh_tuic_menu ;;
+            11) source "$(dirname "${BASH_SOURCE[0]}")/mieru.sh"; mh_mieru_menu ;;
             0) return ;;
         esac
     done

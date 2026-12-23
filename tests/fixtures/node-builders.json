@@ -1051,5 +1051,21 @@
       "secret": "fedcba9876543210",
       "udp": true
     }
-  ]
+  ],
+  "mihomo_mieru_tcp": {
+    "tag": "mh-mieru-t1",
+    "port": 2999,
+    "transport": "tcp",
+    "username": "psmtest01",
+    "password": "mieru-test-pass",
+    "listen": "::"
+  },
+  "mihomo_mieru_udp": {
+    "tag": "mh-mieru-t2",
+    "port": 2998,
+    "transport": "udp",
+    "username": "psmtest02",
+    "password": "mieru-test-pass",
+    "listen": "::"
+  }
 }

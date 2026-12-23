@@ -33,9 +33,9 @@ _sub_state_get()  { _sub_state_load | jq -r "$1 // empty" 2>/dev/null || true; }
 # 的地址是 127.0.0.1，放进订阅只会让客户端连一个连不上的地址。
 # psm user: a node as one user sees it — their credentials — or status 1 when
 # the node is not theirs or has no per-user login (Shadowsocks 2022, Snell,
-# WireGuard, SOCKS without a password). Active only while _SUB_USER is set.
+# WireGuard, Mieru, SOCKS without a password). Active only while _SUB_USER is set.
 _sub_as_user() {   # <protocol> <node JSON>
-    case "$1" in ss2022|snell|wireguard) return 1 ;; esac
+    case "$1" in ss2022|snell|wireguard|mieru) return 1 ;; esac
     jq -ce --argjson u "$_SUB_USER" '
         .tag as $t | select((($u.nodes | index("*")) != null) or (($u.nodes | index($t)) != null))
         | if has("uuid") then .uuid = $u.uuid else . end
@@ -55,7 +55,7 @@ _sub_collect_uris() {
         proto=$(printf '%s' "$n" | jq -r '.protocol')
         node=$(printf '%s' "$n"  | jq -c '.node')
         if [[ -n "${_SUB_USER:-}" ]]; then node=$(_sub_as_user "$proto" "$node") || continue; fi
-        [[ "$proto" == "snell" || "$proto" == "wireguard" ]] && continue   # no URI: Snell, wg-quick files
+        [[ "$proto" == "snell" || "$proto" == "wireguard" || "$proto" == "mieru" ]] && continue   # no URI: Snell, wg-quick files, Mieru (a Clash proxy in the client profile)
         if [[ "$proto" == "socks" ]] \
            && [[ "$(printf '%s' "$node" | jq -r '.listen_addr // ""')" == "127.0.0.1" ]]; then
             continue
@@ -302,7 +302,7 @@ _sub_mh_proxy() {
     local core="$1" proto="$2" n="$3" server="$4" tag="$5"
     local port; port=$(printf '%s' "$n" | jq -r '.public_port // .port')
     n=$(psm_node_with_pins "$n")
-    case "$proto" in vless|trojan|vmess|hysteria2|anytls|tuic|ss2022|reality|vision|socks|xhttp) ;; *) return 0 ;; esac
+    case "$proto" in vless|trojan|vmess|hysteria2|anytls|tuic|ss2022|reality|vision|socks|xhttp|mieru) ;; *) return 0 ;; esac
     # a loopback SOCKS5 node has no address a client could use
     [[ "$proto" == socks && "$(printf '%s' "$n" | jq -r '.listen_addr // ""')" == "127.0.0.1" ]] && return 0
     # Xray's mKCP: mihomo's VLESS has no mKCP transport
@@ -382,6 +382,10 @@ _sub_mh_proxy() {
             + (if ($n.obfs_pass // "") != "" then {obfs: ($n.obfs_type // "salamander"), "obfs-password": $n.obfs_pass} else {} end))
          elif $proto == "anytls" then
            {type: "anytls", password: $n.password, udp: true, sni: $sni, "skip-cert-verify": $ins, "client-fingerprint": "chrome"}
+         elif $proto == "mieru" then
+           # no TLS: no sni, certificate or fingerprint; one transport per node
+           {type: "mieru", transport: (($n.transport // "tcp") | ascii_upcase),
+            username: $n.username, password: $n.password, udp: true}
          else
            {type: "tuic", uuid: $n.uuid, password: $n.password, sni: $sni, "skip-cert-verify": $ins, alpn: ["h3"],
             "congestion-controller": ($n.congestion_control // "bbr"), "udp-relay-mode": "native"}
@@ -427,11 +431,28 @@ _sub_build_mihomo_client() {
         hu_pinned=$(jq -c --argjson e "$hu_e" '. + [$e]' <<<"$hu_pinned")
     done < <(jq -c '.[]' <<<"${hu_json:-[]}")
     hu_json="$hu_pinned"
+    # Mieru has no share link, so it is not in the provider: each node is a
+    # proxy of its own here (not per user: a Mieru node has one login)
+    local mi_proxies="" mi_names="" mi_it mi_px
+    if [[ -z "${_SUB_USER:-}" ]]; then
+        while IFS= read -r mi_it; do
+            [[ -n "$mi_it" ]] || continue
+            mi_px=$(_sub_mh_proxy mihomo mieru "$(jq -c '.node' <<<"$mi_it")" "$server" "$(jq -r '.node.tag' <<<"$mi_it")") || continue
+            [[ -n "$mi_px" ]] || continue
+            mi_proxies+="  - ${mi_px}"$'\n'
+            mi_names+="      - $(jq -c '.name' <<<"$mi_px")"$'\n'
+        done < <(_node_cli_collect mihomo mieru 2>/dev/null | jq -c '.[]' 2>/dev/null)
+    fi
+
     if [[ "$(jq 'length' <<<"${hu_json:-[]}")" != "0" ]]; then
         hu_filter=$(jq -r '[.[].name | gsub("(?<c>[.^$*+?()\\[\\]{}|\\\\])"; "\\\(.c)")] | "^(" + join("|") + ")$"' <<<"$hu_json")
         hu_filter=${hu_filter//\'/\'\'}   # it goes in a single-quoted YAML string
         hu_proxies=$(jq -r '.[] | "  - {name: \(.name|@json), type: vless, server: \(.server|@json), port: \(.port), uuid: \(.uuid|@json), tls: true, servername: \(.host|@json), skip-cert-verify: \(.insecure), \(if (._pin.sha256 // "") != "" and .insecure then "fingerprint: \(._pin.sha256|@json), " else "" end)network: ws, ws-opts: {path: \(.path|@json), headers: {Host: \(.host|@json)}, v2ray-http-upgrade: true}}"' <<<"$hu_json")
         hu_names=$(jq -r '.[] | "      - \(.name|@json)"' <<<"$hu_json")
+    fi
+    if [[ -n "$mi_proxies" ]]; then
+        hu_proxies="${hu_proxies:+${hu_proxies}$'\n'}${mi_proxies%$'\n'}"
+        hu_names="${hu_names:+${hu_names}$'\n'}${mi_names%$'\n'}"
     fi
 
     cat <<YAML
