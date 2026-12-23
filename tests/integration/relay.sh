@@ -82,8 +82,8 @@ done
 docker image inspect psm-rl-client:1 >/dev/null 2>&1 || docker build -q -t psm-rl-client:1 - >/dev/null <<'EOF'
 FROM debian:13
 RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq socat python3 curl jq ca-certificates procps >/dev/null \
- && curl -fsSL --retry 3 https://github.com/SagerNet/sing-box/releases/download/v1.14.2/sing-box-1.14.2-linux-amd64.tar.gz \
-    | tar -xz -C /tmp && install -m 755 /tmp/sing-box-1.14.2-linux-amd64/sing-box /usr/local/bin/sing-box && rm -rf /tmp/sing-box-* \
+ && curl -fsSL --retry 3 https://github.com/SagerNet/sing-box/releases/download/v1.14.11/sing-box-1.14.11-linux-amd64.tar.gz \
+    | tar -xz -C /tmp && install -m 755 /tmp/sing-box-1.14.11-linux-amd64/sing-box /usr/local/bin/sing-box && rm -rf /tmp/sing-box-* \
  && apt-get clean && rm -rf /var/lib/apt/lists/*
 EOF
 docker run -d --init --name "$CL" --hostname "$CL" --network "$NET" psm-rl-client:1 sleep infinity >/dev/null
