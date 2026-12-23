@@ -13,7 +13,7 @@ REALM_TOML="${REALM_CFG_DIR}/config.toml"
 REALM_SERVICE="/etc/systemd/system/realm.service"
 REALM_STORE="$CFG_DIR/realm/rules.json"
 REALM_RELEASES="https://github.com/zhboner/realm/releases"
-REALM_FALLBACK_TAG="v2.9.4"
+REALM_FALLBACK_TAG="v2.9.6"
 
 # ── Rule store（JSON 为唯一事实源，config.toml 由它生成）─────────────────────
 # The store holds the relays of both engines (psm relay --engine realm|gost):
