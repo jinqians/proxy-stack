@@ -190,7 +190,7 @@ ensure_epel() {
 # (an outbound that is not there, an empty store). On such a host PSM installs
 # the official static jq, checked against the release's sha256sum.txt, into
 # /usr/local/bin, which is first on PATH for everything PSM runs.
-PSM_JQ_VERSION="1.8.1"
+PSM_JQ_VERSION="1.8.2"
 
 _jq_is_modern() {   # [jq binary]
     local v; v=$("${1:-jq}" --version 2>/dev/null) || return 1
