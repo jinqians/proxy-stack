@@ -261,6 +261,9 @@ assert_snapshot mihomo-vless-enc mihomo_vless_enc _mh_vless_build_listener
 # handshake.dest（host:port）；snell 上它与 obfs-opts 互斥，快照钉住只出现 shadow-tls。
 assert_snapshot mihomo-ss-stls    mihomo_ss_stls    _mh_ss_build_listener
 assert_snapshot mihomo-snell-stls mihomo_snell_stls _mh_snell_build_listener
+# Snell v6 (mihomo v1.19.34+): mode default, never obfs-opts
+assert_snapshot mihomo-snell-v6 mihomo_snell_v6 _mh_snell_build_listener
+assert_snapshot mihomo-snell-v6-obfs mihomo_snell_v6_obfs _mh_snell_build_listener
 
 # Relays (psm relay): one store, two engines. gost's config carries its rules
 # only — forwards with their selector (and TCP probes when there is more than

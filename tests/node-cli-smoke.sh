@@ -126,6 +126,20 @@ uri="$(psm_node_cli node export xray ss2022 ci-b --server 203.0.113.10)"
 psm_node_cli node delete xray ss2022 ci-a --yes --store-only --json >/dev/null
 psm_node_cli node delete xray ss2022 ci-b --yes --store-only --json >/dev/null
 
+# Snell v6 on mihomo (v1.19.34+): no obfs, a PSK of 12 to 255 bytes
+psm_node_cli node add mihomo snell --tag ci-s6 --port 31094 --version 6 --store-only --json \
+    | jq -e '.item.node.version == 6' >/dev/null || fail "mihomo Snell v6"
+if psm_node_cli node add mihomo snell --tag ci-s6o --port 31095 --version 6 --obfs-mode http --store-only --json >/dev/null 2>&1; then
+    fail "mihomo Snell v6 took obfs"
+fi
+if psm_node_cli node add mihomo snell --tag ci-s6p --port 31096 --version 6 --psk short --store-only --json >/dev/null 2>&1; then
+    fail "mihomo Snell v6 took a 5-byte PSK"
+fi
+if psm_node_cli node add mihomo snell --tag ci-s7 --port 31097 --version 7 --store-only --json >/dev/null 2>&1; then
+    fail "mihomo Snell v7"
+fi
+psm_node_cli node delete mihomo snell ci-s6 --yes --store-only --json >/dev/null
+
 set +e
 bash "$PSM_ROOT/manager.sh" node list --core not-a-core --json >/dev/null 2>&1
 rc=$?

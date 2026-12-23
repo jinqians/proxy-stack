@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# snell.sh — Snell listener via mihomo (需 mihomo 1.14.0+)
+# snell.sh — Snell listener via mihomo (需 mihomo 1.14.0+；v6 需 mihomo 1.19.34+)
 #
 # 与独立的 lib/snell.sh（官方 snell-server 二进制）不同：这里用 mihomo 内核提供
 # Snell 入站，好处是能和 mihomo 的路由分流、其它协议共用一个内核与配置。
@@ -10,6 +10,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/core.sh"
 
 MH_SNELL_CFG="$MH_STORE_DIR/snell.json"
 MH_SNELL_DEFAULT_PORT=6160
+MH_SNELL_V6_MIN_VERSION="1.19.34"   # mihomo 的 Snell v6 入站从 v1.19.34 起才有
 
 # ── State helpers ─────────────────────────────────────────────────────────────
 _mh_snell_load() { [[ -f "$MH_SNELL_CFG" ]] && jq '.' "$MH_SNELL_CFG" 2>/dev/null || echo '[]'; }
@@ -47,7 +48,8 @@ _mh_snell_select_node() {
 }
 
 # ── Build mihomo snell listener ──────────────────────────────────────────────
-# v4/v5：可选 http/tls 混淆。psk 即预共享密钥。
+# v4/v5：可选 http/tls 混淆。v6：整形模式 mode（与 sing-box 一样固定 default），
+# 不能带 obfs（mihomo 与 Snell v6 都不支持）。psk 即预共享密钥。
 _mh_snell_build_listener() {
     local node_json="$1"
     local tag;  tag=$(echo "$node_json"  | jq -r '.tag')
@@ -74,10 +76,11 @@ _mh_snell_build_listener() {
         psk: $psk,
         udp: true
     }
+    + (if $ver == 6 then { mode: "default" } else {} end)
     + (if $spw != "" then { "shadow-tls": { enable: true, version: 3,
             users: [ { name: "u1", password: $spw } ],
             handshake: { dest: ($ssni + ":443") } } }
-       elif ($om == "http" or $om == "tls")
+       elif ($ver != 6 and ($om == "http" or $om == "tls"))
        then { "obfs-opts": { mode: $om, host: (if $oh == "" then "bing.com" else $oh end) } }
        else {} end)'
 }
@@ -180,15 +183,20 @@ mh_snell_add_node() {
     echo "  $(t mh.snell.ver_title)"
     echo "    1. v4  $(t mh.snell.ver4_hint)"
     echo "    2. v5  $(t mh.snell.ver5_hint)"
+    echo "    3. v6  $(t mh.snell.ver6_hint "$MH_SNELL_V6_MIN_VERSION")"
     local vs; read -rp "$(echo -e "${CYAN}$(t mh.snell.ask_ver)${NC}")" vs
-    case "${vs:-1}" in 2) version=5 ;; *) version=4 ;; esac
+    case "${vs:-1}" in 2) version=5 ;; 3) version=6 ;; *) version=4 ;; esac
+    if [[ "$version" == 6 ]]; then
+        _mh_require_version "$MH_SNELL_V6_MIN_VERSION" "mh.snell.v6_feature" || return 1
+    fi
 
     psk=$(rand_str 24)
     ask psk "$(t mh.snell.ask_psk)" "$psk"
     ask listen "$(t mh.snell.ask_listen)" "0.0.0.0"
 
     local obfs_mode="" obfs_host=""
-    if ask_yn "$(t mh.snell.ask_obfs)" N; then
+    # v6 没有 obfs：它自己的整形就是用来替代混淆的
+    if [[ "$version" != 6 ]] && ask_yn "$(t mh.snell.ask_obfs)" N; then
         read -rp "$(echo -e "${CYAN}$(t mh.snell.ask_obfs_mode)${NC}")" obfs_mode
         case "${obfs_mode:-http}" in tls) obfs_mode="tls" ;; *) obfs_mode="http" ;; esac
         ask obfs_host "$(t mh.snell.ask_obfs_host)" "bing.com"

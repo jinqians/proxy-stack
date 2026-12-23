@@ -1051,5 +1051,23 @@
       "secret": "fedcba9876543210",
       "udp": true
     }
-  ]
+  ],
+  "mihomo_snell_v6": {
+    "tag": "mh-snell-v6",
+    "port": 8445,
+    "version": 6,
+    "psk": "snell-v6-test-psk",
+    "listen": "::",
+    "obfs_mode": "",
+    "obfs_host": ""
+  },
+  "mihomo_snell_v6_obfs": {
+    "tag": "mh-snell-v6o",
+    "port": 8446,
+    "version": 6,
+    "psk": "snell-v6-test-psk",
+    "listen": "::",
+    "obfs_mode": "http",
+    "obfs_host": "bing.com"
+  }
 }
