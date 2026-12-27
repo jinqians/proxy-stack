@@ -1010,6 +1010,25 @@ reality_dest_is_local() {
     return 1
 }
 
+# True when <domain> resolves to this server: one of its addresses is the
+# server's public address as the internet sees it (on a cloud VM behind NAT,
+# such as Lightsail or EC2, that address is on no interface) or the address of
+# one of its interfaces. A domain behind a CDN proxy resolves to the CDN.
+psm_domain_points_here() {
+    local domain="$1" resolved mine ip
+    is_domain "$domain" || return 1
+    resolved=$(getent ahosts "$domain" 2>/dev/null | awk '{ print $1 }' | sort -u || true)
+    [[ -n "$resolved" ]] || resolved=$(getent hosts "$domain" 2>/dev/null | awk '{ print $1 }' | sort -u || true)
+    [[ -n "$resolved" ]] || return 1
+    mine=$({ get_ipv4; echo; get_ipv6; echo
+             ip -o addr show 2>/dev/null | awk '{ sub(/\/.*/, "", $4); print $4 }'; } 2>/dev/null | sort -u || true)
+    for ip in $resolved; do
+        case "$ip" in 127.*|::1|0.0.0.0|::) continue ;; esac   # /etc/hosts' loopback names say nothing
+        grep -qxF "$ip" <<<"$mine" && return 0
+    done
+    return 1
+}
+
 # ── ECH (Encrypted Client Hello) for sing-box / mihomo TLS nodes ──────────────
 # A node with ECH carries ech_key (the server's "ECH KEYS" PEM) and ech_config
 # (the base64 ECHConfigList clients need). Measured with the real cores: an

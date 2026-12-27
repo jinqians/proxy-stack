@@ -14,10 +14,16 @@ NGINX_MAIN="/etc/nginx/nginx.conf"
 XRAY_CAMOUFLAGE_FALLBACKS='[{"alpn":"h2","dest":"127.0.0.1:8081","xver":0},{"dest":"127.0.0.1:8080","xver":0}]'
 
 # ── Install ───────────────────────────────────────────────────────────────────
+# --no-sni: Nginx without the shared 443's listener, for a site of its own on
+# loopback (a REALITY node's camouflage site, which a node listening on 443
+# itself would otherwise lose the port to); the listener comes with the first
+# node mounted on 443.
 nginx_install() {
+    local sni=1
+    [[ "${1:-}" == --no-sni ]] && sni=0
     if is_installed nginx; then
         log_info "$(t nginx.installed "$(nginx -v 2>&1)")"
-        nginx_ensure_stream_sni
+        if (( sni )); then nginx_ensure_stream_sni; fi
         return 0
     fi
 
@@ -50,7 +56,7 @@ nginx_install() {
     mkdir -p "$NGINX_STREAM_D" "$NGINX_HTTP_D" "$NGINX_SSL_DIR"
 
     _write_nginx_main
-    init_stream_sni
+    if (( sni )); then init_stream_sni; fi
     svc_enable nginx
     # Verify the generated config BEFORE (re)starting. A `stream {}` block with
     # the stream module missing fails `nginx -t` and takes down ALL of nginx
@@ -427,11 +433,12 @@ nginx_ensure_stream_sni() {
     nginx_test_reload
 }
 
-nginx_ensure_local_http() {
+# shellcheck disable=SC2120 # --no-sni comes from node_cli.sh (_node_cli_own_site)
+nginx_ensure_local_http() {   # [--no-sni] (see nginx_install)
     if ! is_installed nginx; then
         log_warn "$(t nginx.local_http.need)"
         ask_yn "$(t nginx.ask_install_now)" Y \
-            && nginx_install \
+            && nginx_install "$@" \
             || { log_error "$(t nginx.local_http.required)"; return 1; }
         return 0
     fi

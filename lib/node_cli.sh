@@ -112,6 +112,13 @@ REALITY targets are tested with a real handshake through the node's core before
 the node is created (a target can pass every TLS check and still not work with
 REALITY). --skip-dest-probe skips that test.
 
+REALITY on your own domain: --server-name D --dest D:443, D resolving to this
+server (no CDN proxy), makes the target a site of its own: a Let's Encrypt
+certificate for D (HTTP-01, so port 80 open to the internet) and Nginx serving
+it on 127.0.0.1:8443, the node's dest from then on. Where a real TLS 1.3 site
+for D already answers on 443 here, and the node is on another port, that site
+stays the target.
+
 Queries redact credentials by default. Use --show-secrets only in a protected
 terminal or pipeline. Export intentionally includes the credentials required by
 clients. --store-only skips core validation/restart and is intended for offline
@@ -1266,6 +1273,94 @@ _node_cli_mount_remove() {   # <key> <port>
     return 0
 }
 
+# ── REALITY on the server's own domain ───────────────────────────────────────
+# A REALITY node whose target is its own SNI on 443 (--server-name D --dest
+# D:443, as the panel sends a domain of the user's) where D resolves to this
+# server has no site to borrow there: 443 here is the node itself, or nothing
+# that answers for D. Such a node borrows a site of its own instead, as the
+# menu's own-domain mode does: a Let's Encrypt certificate for D, and Nginx
+# serving it on 127.0.0.1:8443 (nginx_setup_camouflage_site), which becomes the
+# target. A domain that already has a real TLS 1.3 site of its own on 443 here
+# keeps that site as the target.
+_NODE_CLI_OWN_SITE="127.0.0.1:8443"
+
+_node_cli_own_site_conf() { printf '%s/camouflage-%s.conf' "$NGINX_HTTP_DIR" "$1"; }
+
+# Whether a TLS 1.3 site with a valid certificate for <domain> answers on its 443.
+_node_cli_tls13_site() {
+    command -v openssl >/dev/null 2>&1 || return 1
+    if command -v timeout >/dev/null 2>&1; then
+        timeout 8 openssl s_client -connect "$1:443" -servername "$1" -tls1_3 \
+            -verify_return_error -verify_hostname "$1" </dev/null >/dev/null 2>&1
+    else
+        openssl s_client -connect "$1:443" -servername "$1" -tls1_3 \
+            -verify_return_error -verify_hostname "$1" </dev/null >/dev/null 2>&1
+    fi
+}
+
+_node_cli_own_domain() {   # <proto> <node> [old-node] → the node, its target perhaps the site of its own
+    local proto="$1" node="$2" old="${3:-}" sn="" dest="" port="" own=0
+    if [[ "$proto" == reality ]]; then
+        sn=$(printf '%s' "$node" | jq -r '.server_name // empty')
+        dest=$(printf '%s' "$node" | jq -r '.dest // empty')
+        port=$(printf '%s' "$node" | jq -r '.public_port // .port // empty')
+    fi
+    if [[ -n "$sn" && "$dest" == "$sn:443" ]] && is_domain "$sn"; then
+        if [[ -n "$old" ]] && jq -en --argjson o "$old" --arg sn "$sn" --arg site "$_NODE_CLI_OWN_SITE" \
+            '$o.server_name == $sn and $o.dest == $site' >/dev/null 2>&1; then
+            own=1   # the same node again: a retry, or an update from the panel, which sends the target as typed
+        elif psm_domain_points_here "$sn" \
+            && { [[ "$port" == 443 || -f "$(_node_cli_own_site_conf "$sn")" ]] || ! _node_cli_tls13_site "$sn"; }; then
+            own=1
+            _node_cli_err "note: $sn resolves to this server, so the REALITY target is a site of its own on $_NODE_CLI_OWN_SITE (Nginx, with a Let's Encrypt certificate for $sn) instead of $dest"
+        fi
+    fi
+    if (( own )); then
+        printf '%s' "$node" | jq -c --arg site "$_NODE_CLI_OWN_SITE" '.dest = $site'
+    else
+        printf '%s' "$node"
+    fi
+}
+
+# The site of its own a node above borrows: Nginx (without the shared 443's
+# listener when it is new here), port 80 open for the certificate and its
+# renewals, the certificate, the site. It stays when the node goes: other
+# nodes on the domain, or the subscription's online page, use the same site.
+_node_cli_own_site() {   # <proto> <node>
+    local sn dest port held=""
+    [[ "$1" == reality ]] || return 0
+    sn=$(printf '%s' "$2" | jq -r '.server_name // empty')
+    dest=$(printf '%s' "$2" | jq -r '.dest // empty')
+    port=$(printf '%s' "$2" | jq -r '.port')
+    [[ "$dest" == "$_NODE_CLI_OWN_SITE" ]] && is_domain "$sn" || return 0
+    [[ -f "$(_node_cli_own_site_conf "$sn")" && -s "$NGINX_SSL_DIR/$sn/fullchain.pem" ]] && return 0
+    if [[ "$port" == 8443 ]]; then
+        _node_cli_err "port 8443 belongs to the REALITY target's own site ($_NODE_CLI_OWN_SITE): pick another --port"
+        return 1
+    fi
+    # (all of ss read: grep -q would leave it a broken pipe, which pipefail reports)
+    command -v ss >/dev/null 2>&1 && held=$(ss -Hltnp 'sport = :8443' 2>/dev/null | grep -v '"nginx"' || true)
+    if [[ -n "$held" ]]; then
+        _node_cli_err "port 8443 is held by a program other than Nginx, which leaves no room for the REALITY target's own site ($_NODE_CLI_OWN_SITE): free it, or pick a third-party --server-name/--dest"
+        return 1
+    fi
+    # shellcheck source=/dev/null
+    declare -f nginx_setup_camouflage_site &>/dev/null || source "$LIB_DIR/nginx.sh" || return 1
+    # shellcheck source=/dev/null
+    declare -f cert_ensure_domain_auto &>/dev/null || source "$LIB_DIR/cert.sh" || return 1
+    # shellcheck source=/dev/null
+    declare -f firewall_open_port &>/dev/null || source "$LIB_DIR/system.sh"
+    nginx_ensure_local_http --no-sni </dev/null >&2 \
+        || { _node_cli_err "Nginx could not be set up for the REALITY target's own site ($_NODE_CLI_OWN_SITE)"; return 1; }
+    firewall_open_port 80 tcp </dev/null >&2 || true
+    if ! cert_ensure_domain_auto "$sn"; then
+        _node_cli_err "$sn resolves to this server, so its REALITY target is a site of its own, which needs a certificate for $sn, and Let's Encrypt did not issue one: HTTP-01 needs port 80 open to the internet (in the provider's firewall too) and $sn without a CDN proxy. Fix that and try again, or pick a third-party --server-name/--dest"
+        return 1
+    fi
+    nginx_setup_camouflage_site "$sn" </dev/null >&2 \
+        || { _node_cli_err "Nginx did not take the site for $sn on $_NODE_CLI_OWN_SITE"; return 1; }
+}
+
 # Real handshake through the core before a REALITY target is accepted (see
 # reality_probe_core). Skipped with --skip-dest-probe and when the target did
 # not change; a machine that cannot run the probe (no core, no curl) passes.
@@ -1541,6 +1636,9 @@ _node_cli_cmd_add() {
         && printf '%s' "$node" | jq -e '.mode == "mkcp" and ((.vless_enc // "") == "") and ((.vless_decryption // "") == "")' >/dev/null; then
         node=$(printf '%s' "$node" | jq -c '.vless_enc = "x25519"')
     fi
+    if [[ "$store_only" != "true" ]]; then
+        node=$(_node_cli_own_domain "$proto" "$node" "$existing") || { _node_cli_lock_release; return 1; }
+    fi
     node=$(_node_cli_defaults "$core" "$proto" "$node") || { _node_cli_lock_release; return 1; }
     if [[ "$store_only" != "true" ]]; then
         node=$(_node_cli_tls_auto "$core" "$proto" "$node") || { _node_cli_lock_release; return 2; }
@@ -1595,6 +1693,7 @@ _node_cli_cmd_add() {
         # then find the core missing — leaving that behind for a node that was
         # never made, and reporting it as an exit failure.
         _node_cli_require_core "$core" || { _node_cli_lock_release; return 1; }
+        _node_cli_own_site "$proto" "$node" || { _node_cli_lock_release; return 1; }
         # the exit next: a residential line that does not answer leaves nothing half made
         _node_cli_exit_prepare "$core" "$node" || { _node_cli_lock_release; return 1; }
     fi
@@ -1663,6 +1762,7 @@ _node_cli_cmd_update() {
         then $new | .server_names_raw = $new.server_name
         else $new end') || return 1
     if [[ "$(printf '%s' "$state" | jq -r '.store_only')" != "true" ]]; then
+        node=$(_node_cli_own_domain "$proto" "$node" "$old_node") || return 1
         node=$(_node_cli_tls_auto "$core" "$proto" "$node") || return 2
     fi
     node=$(_node_cli_ech "$core" "$proto" "$node") || return 2
@@ -1712,6 +1812,7 @@ _node_cli_cmd_update() {
     fi
     if [[ "$upd_store_only" != "true" ]]; then
         _node_cli_require_core "$core" || { _node_cli_lock_release; return 1; }
+        _node_cli_own_site "$proto" "$node" || { _node_cli_lock_release; return 1; }
         _node_cli_exit_prepare "$core" "$node" || { _node_cli_lock_release; return 1; }
     fi
     new=$(printf '%s' "$store" | jq -c --arg tag "$tag" --argjson node "$node" 'map(if .tag == $tag then $node else . end)') || { _node_cli_lock_release; return 1; }

@@ -584,6 +584,30 @@ cert_ensure_domain() {
     esac
 }
 
+# cert_ensure_domain with nobody to ask (psm node add, and so the panel): the
+# certificate PSM already has, else one from Let's Encrypt by HTTP-01, answered
+# by Nginx when it runs. Every question on the way takes its default: no
+# account email, no ZeroSSL retry after a rate limit, the Cloudflare DNS-01
+# retry only with a token PSM already keeps. Its output goes to stderr.
+cert_ensure_domain_auto() {
+    local domain="$1"
+    _cert_valid_name "$domain" || { log_error "$(t cert.invalid_domain)"; return 1; }
+    domain="${domain#\*.}"
+    [[ -s "$SSL_DIR/$domain/fullchain.pem" && -s "$SSL_DIR/$domain/privkey.pem" ]] && return 0
+    {
+        if _acme_cert_cached "$domain"; then
+            cert_install_domain "$domain"
+            return
+        fi
+        [[ -f "$ACME_HOME/acme.sh" ]] || acme_install || return 1
+        # acme.sh's own default CA is ZeroSSL, which wants an account email:
+        # Let's Encrypt, unless a CA was picked in the certificate menu
+        grep -q '^DEFAULT_ACME_SERVER=' "$ACME_HOME/account.conf" 2>/dev/null \
+            || _acme --set-default-ca --server letsencrypt || return 1
+        _cert_http01_issue "$domain"
+    } </dev/null >&2
+}
+
 # ── Dependency check ─────────────────────────────────────────────────────────
 _cert_check_deps() {
     ensure_pkg_deps curl openssl socat
